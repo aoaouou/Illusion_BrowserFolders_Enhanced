@@ -152,6 +152,7 @@ namespace BrowserFolders
             _refreshing = true;
             try
             {
+                // Existing in-game CharaEditUI pickers (STR/group/male/player select).
                 var editUIs = UnityEngine.Object.FindObjectsOfType<HS2.CharaEditUI>();
                 foreach (var edit in editUIs)
                 {
@@ -162,21 +163,42 @@ namespace BrowserFolders
                         if (f.FieldType == null || !f.FieldType.Name.Contains("CharaSelectUI")) continue;
                         var ui = f.GetValue(edit);
                         if (ui == null) continue;
-                        var t = ui.GetType();
-                        var create = t.GetMethod("CreateList", flags, null, new[] { typeof(int) }, null)
-                                     ?? t.GetMethod("CreateList", flags, null, Type.EmptyTypes, null);
-                        var redraw = t.GetMethod("ReDrawListView", flags);
-                        try
-                        {
-                            if (create != null) create.Invoke(ui, create.GetParameters().Length == 0 ? new object[0] : new object[] { 0 });
-                            redraw?.Invoke(ui, null);
-                        }
-                        catch (Exception e) { _log?.LogDebug("refresh one UI failed: " + e.Message); }
+                        RebuildList(ui);
                     }
+                }
+
+                // Config > TitleSetting > "Select girls to show" picker. It is a separate
+                // MonoBehaviour (Config.ConfigCharaSelectUI) that also calls
+                // GameCharaFileInfoAssist.CreateCharaFileInfoList, but is NOT a field of
+                // CharaEditUI. Find it by type name and rebuild it as well.
+                var all = UnityEngine.Object.FindObjectsOfType<MonoBehaviour>();
+                foreach (var mb in all)
+                {
+                    if (mb == null || !mb.isActiveAndEnabled) continue;
+                    var tn = mb.GetType().Name;
+                    if (tn != "ConfigCharaSelectUI" && tn != "GameLoadCharaWindow") continue;
+                    RebuildList(mb);
                 }
             }
             catch (Exception e) { _log?.LogWarning("refresh failed: " + e.Message); }
             finally { _refreshing = false; }
+        }
+
+        private static void RebuildList(object ui)
+        {
+            if (ui == null) return;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+            var t = ui.GetType();
+            var create = t.GetMethod("CreateList", flags, null, new[] { typeof(int) }, null)
+                         ?? t.GetMethod("CreateList", flags, null, Type.EmptyTypes, null);
+            var redraw = t.GetMethod("ReDrawListView", flags);
+            try
+            {
+                if (create != null)
+                    create.Invoke(ui, create.GetParameters().Length == 0 ? new object[0] : new object[] { 0 });
+                redraw?.Invoke(ui, null);
+            }
+            catch (Exception e) { _log?.LogDebug("refresh one UI failed: " + e.Message); }
         }
 
         private static class Hooks
